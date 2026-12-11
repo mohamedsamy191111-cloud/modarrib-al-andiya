@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v54-1797027561024">
+<meta name="build" content="v54-1797027650190">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1417,7 +1417,7 @@ document.addEventListener('click', function (ev) {
   if (cmd === 'asklist') { const a = S.ask; if (!a) return; makeOffers(a.idx, a.price); S.ask = null; openSheet(offersSheetHTML()); return; }
   if (cmd === 'takeoffer') { takeOffer(+parts[1]); closeSheet(); render(); return; }
   if (cmd === 'dropoffer') { const s = S.sell; if (s) { s.offers.splice(+parts[1], 1); save(); openSheet(offersSheetHTML()); } return; }
-  if (cmd === 'dev') { S.dev = { idx: +parts[1] }; openSheet(devSheetHTML()); return; }
+  if (cmd === 'dev') { S.dev = { idx: +parts[1] }; save(); openSheet(devSheetHTML()); return; }
   if (cmd === 'train1') { trainOne(+parts[1]); openSheet(devSheetHTML()); return; }
   if (cmd === 'train') { doTrain(parts[1]); return; }
 });
