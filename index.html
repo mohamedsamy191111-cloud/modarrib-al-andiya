@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v51-1797026851113">
+<meta name="build" content="v52-1797026982959">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
 </script>
 <script>
 /* ================= مدرب الأندية v8 ================= */
-const V = 'v51';
+const V = 'v52';
 const D = window.__DATA__;
 const LEAGUES = D.leagues;
 const AFRICA = D.africa;
@@ -338,6 +338,59 @@ function stadiumOf(id) {
   const c = BY[id];
   return { n: 'ملعب ' + (c ? c.short : 'النادي'), cap: Math.round((8000 + (c ? (c.strength - 40) * 900 : 5000)) * mult), real: 0, up: up };
 }
+function devInfo(p) {
+  if (p.b === undefined) p.b = p.r;
+  if (p.cap === undefined) p.cap = Math.min(96, p.b + 3 + (h32(p.n + 'cap') % 5));
+  if (p.r > p.cap) p.cap = p.r;
+  return p;
+}
+function devAll() { const sq = squadOf(S.clubId); sq.forEach(devInfo); return sq; }
+function trainOne(idx) {
+  const sq = devAll(); const p = sq[idx]; if (!p) return false;
+  if (p.r >= p.cap) { toast('وصل لآخر مستواه'); return false; }
+  if (S.trainLeft <= 0) { toast('مفيش جلسات تدريب، اشتري جلسة بـ60 كوين'); return false; }
+  S.trainLeft--; p.r = Math.min(p.cap, p.r + 1);
+  questAdd('train', 1);
+  toast(p.n.split(' ')[0] + ' بقى ' + p.r);
+  save(); return true;
+}
+function askPrice(p) { return Math.max(2, Math.round(price(p) * 0.9)); }
+function makeOffers(idx, asking) {
+  const sq = devAll(); const p = sq[idx]; if (!p) return null;
+  const val = price(p);
+  const ratio = asking / Math.max(1, val);
+  const pool = marketClubs().filter(function (c) { return c.id !== S.clubId && c.verified !== 0; });
+  const ranked = pool.map(function (c) { return { c: c, k: h32(c.id + p.n) }; }).sort(function (x, y) { return x.k - y.k; }).slice(0, 5);
+  const offers = [];
+  ranked.forEach(function (o, i) {
+    const rich = o.c.strength / 100;
+    const roll = (h32(p.n + o.c.id + asking) % 100) / 100;
+    let amount = 0, kind = 'counter';
+    if (ratio <= 0.85) { amount = asking; kind = 'accept'; }
+    else if (ratio <= 1.05) { if (roll < 0.55) { amount = asking; kind = 'accept'; } else { amount = Math.round(val * (0.92 + 0.1 * rich)); } }
+    else if (ratio <= 1.4) { amount = Math.round(val * (0.86 + 0.16 * rich)); }
+    else { if (roll < 0.45) { amount = Math.round(val * 0.8); } else { return; } }
+    if (amount < 2) amount = 2;
+    if (kind === 'accept' && amount > asking) amount = asking;
+    offers.push({ club: o.c.id, amount: amount, kind: kind, asking: asking });
+  });
+  if (!offers.length) offers.push({ club: ranked[0].c.id, amount: Math.round(val * 0.75), kind: 'counter', asking: asking });
+  S.sell = { idx: idx, name: p.n, asking: asking, value: val, offers: offers };
+  save(); return S.sell;
+}
+function takeOffer(k) {
+  if (!S.sell) return false;
+  const o = S.sell.offers[k]; if (!o) return false;
+  const sq = S.squads[S.clubId]; const p = sq[S.sell.idx]; if (!p) { S.sell = null; return false; }
+  const lineupObjs = S.lineup.map(function (i) { return sq[i]; }).filter(Boolean);
+  sq.splice(S.sell.idx, 1);
+  S.lineup = lineupObjs.map(function (ob) { return sq.indexOf(ob); }).filter(function (i) { return i >= 0; });
+  if (S.lineup.length < 11) S.lineup = bestLineup(sq, S.formation);
+  S.budget += o.amount;
+  toast('بعت ' + p.n.split(' ')[0] + ' بـ ' + o.amount + 'م');
+  S.sell = null;
+  save(); render(); return true;
+}
 function scoutReport() {
   if (!S || !S.scout || S.scout === 1) return '';
   const opp = BY[S.scout]; if (!opp) return '';
@@ -451,7 +504,7 @@ function newGame(leagueId, clubId, mode) {
     round: 0, budget: club.budget, squads: squads, ids: ids,
     fixtures: makeFixtures(ids), table: newTable(ids),
     formation: '4-3-3', lineup: lineup, form: {}, trainLeft: 1,
-    coins: 150, quests: freshQuests(), nego: null, stadium: {}, scout: null, lastCoins: 0, q3d: 'low',
+    coins: 150, quests: freshQuests(), nego: null, stadium: {}, scout: null, lastCoins: 0, q3d: 'low', sell: null,
     caf: { stage: 0, opp: null, out: false }, screen: 'home', tab: 'home',
     history: [], match: null, sel: null
   };
@@ -540,12 +593,13 @@ function simMinute(m) {
   const pMe = goalProb(pm.att, po.def, tm, myHome ? 1.10 : 0.94);
   const pOpp = goalProb(po.att, pm.def, { a: 1, d: 1 }, myHome ? 0.94 : 1.10);
 
-  if (Math.random() < pMe) {
+  const live3d = !!window.__m3dLive;
+  if (!live3d && Math.random() < pMe) {
     const scorer = weightedPick(L.mine);
     if (myHome) m.hs++; else m.as++;
     m.scorers.push({ n: scorer.n, club: S.clubId });
     m.events.unshift({ m: m.min, t: 'goal', k: 'ball', x: 'هدف! ' + scorer.n + ' يسجل لـ ' + BY[S.clubId].short, s: m.hs + ' - ' + m.as });
-  } else if (Math.random() < pOpp) {
+  } else if (!live3d && Math.random() < pOpp) {
     const scorer = weightedPick(L.opp);
     if (myHome) m.as++; else m.hs++;
     m.scorers.push({ n: scorer.n, club: myHome ? m.away : m.home });
@@ -952,6 +1006,20 @@ function matchHTML() {
     '<div class="feed" id="mfeed">' + feedHTML() + '</div>';
 }
 
+window.__m3dGoal = function (side) {
+  const m = S.match; if (!m || m.done) return;
+  const L = teamLine(m);
+  if (side > 0) {
+    m.hs++;
+    m.scorers.push({ n: weightedPick(L.mine).n, club: m.home });
+    m.events.unshift({ m: m.min, t: 'goal', k: 'ball', x: 'هدف! ' + weightedPick(L.mine).n + ' يسجل لـ ' + BY[m.home].short, s: m.hs + ' - ' + m.as });
+  } else {
+    m.as++;
+    m.scorers.push({ n: weightedPick(L.opp).n, club: m.away });
+    m.events.unshift({ m: m.min, t: 'goal', k: 'ball', x: 'هدف للمنافس — ' + weightedPick(L.opp).n, s: m.hs + ' - ' + m.as });
+  }
+  save(); paintMatch();
+};
 function paintMatch() {
   const a = document.getElementById('mscore'), b = document.getElementById('mfeed');
   if (a) a.innerHTML = scoreHTML();
@@ -1331,6 +1399,48 @@ document.addEventListener('click', function (ev) {
     g.userData.rig = { legL: legL, legR: legR, armL: armL, armR: armR, torso: torso, head: head };
     return g;
   }
+  function crowdTex() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0b1626'; g.fillRect(0, 0, 256, 64);
+    const cols = ['#e8eef8', '#ffd573', '#e5484d', '#3aa76d', '#5b8def', '#c9d3e3', '#f2a154'];
+    for (let y = 4; y < 64; y += 7) {
+      for (let x = 2; x < 256; x += 6) {
+        g.fillStyle = cols[(Math.random() * cols.length) | 0];
+        g.globalAlpha = 0.55 + Math.random() * 0.45;
+        g.fillRect(x + (Math.random() * 2 - 1), y + (Math.random() * 2 - 1), 4, 4);
+      }
+    }
+    g.globalAlpha = 1;
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 2); t.needsUpdate = true;
+    return t;
+  }
+  function stands() {
+    const g = new THREE.Group();
+    const tex = crowdTex();
+    const crowdMat = new THREE.MeshLambertMaterial({ map: tex });
+    const wallMat = new THREE.MeshLambertMaterial({ color: 0x14243a });
+    [-1, 1].forEach(function (s) {
+      for (let k = 0; k < 3; k++) {
+        const h = 2.4 + k * 1.9;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(2.6, h, 108), k === 0 ? wallMat : crowdMat);
+        b.position.set(s * (37.4 + k * 2.7), h / 2, 0);
+        g.add(b);
+      }
+      const top = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.5, 108), wallMat);
+      top.position.set(s * 40.2, 6.6, 0); g.add(top);
+    });
+    [-1, 1].forEach(function (s) {
+      for (let k = 0; k < 3; k++) {
+        const h = 2.2 + k * 1.7;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(22, h, 2.4), k === 0 ? wallMat : crowdMat);
+        b.position.set(0, h / 2, s * (56 + k * 2.5));
+        g.add(b);
+      }
+    });
+    return g;
+  }
   function pitch() {
     const g = new THREE.Group();
     const grass = new THREE.Mesh(new THREE.PlaneGeometry(PITCH_W, PITCH_L), new THREE.MeshLambertMaterial({ color: 0x1f6b3a }));
@@ -1402,12 +1512,13 @@ document.addEventListener('click', function (ev) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a1424);
     scene.fog = new THREE.Fog(0x0a1424, 95, 200);
-    const cam = new THREE.PerspectiveCamera(50, w / h, 0.25, 320);
+    const cam = new THREE.PerspectiveCamera(46, w / h, 0.25, 320);
     cam.position.set(0, 14, 42);
     scene.add(new THREE.HemisphereLight(0xdfefff, 0x1a3324, 0.95));
     const dir = new THREE.DirectionalLight(0xffffff, quality === 'high' ? 0.9 : 0.7);
     dir.position.set(30, 60, 20); scene.add(dir);
     scene.add(pitch());
+    scene.add(stands());
     R = { renderer: renderer, scene: scene, cam: cam, quality: quality, w: w, h: h, t: 0 };
     const m = S.match;
     const homeClub = BY[m.home], awayClub = BY[m.away];
@@ -1433,6 +1544,7 @@ document.addEventListener('click', function (ev) {
     H.coach.position.set(-33, 0, 26); scene.add(H.coach);
     H.shout = shoutSprite('يلا بينا'); H.shout.position.set(-25, 4.2, 26); scene.add(H.shout);
     window.__m3d = { fps: function () { return fps; }, goals: function () { return goalCount.slice(); } };
+    window.__m3dLive = true;
     if (S.snd !== 0) startAudio();
     loop();
   }
@@ -1504,7 +1616,8 @@ document.addEventListener('click', function (ev) {
     if (Math.abs(B.p.z) > 52.5 && Math.abs(B.p.x) < POST && B.p.y < GOAL_H) {
       const s = B.p.z > 0 ? 1 : -1;
       goalCount[s > 0 ? 0 : 1]++;
-      goalT = 2.6; flash = 1;
+      goalT = 3.2; flash = 1;
+      try { if (window.__m3dGoal) window.__m3dGoal(s); } catch (e) { }
       setTimeout(resetBall, 1600);
       B.v.set(0, 0, 0); B.held = null; B.cool = 99;
       return;
@@ -1566,9 +1679,9 @@ document.addEventListener('click', function (ev) {
       const goalZ = dirZ * 52.5;
       const distGoal = Math.abs(goalZ - c.mesh.position.z);
       const mates = H.players.filter(function (o) { return o.side === c.side && o !== c && !o.gk; });
-      if (distGoal < 26 && Math.random() < 0.55) {
+      if (distGoal < 30 && Math.random() < 0.75) {
         // SHOT at goal mouth
-        const aimX = (Math.random() - 0.5) * POST * 1.7;
+        const aimX = (Math.random() - 0.5) * POST * 1.35;
         const lift = (Math.random() < 0.45 ? 2.2 : 0.6) + Math.random() * 1.4;
         kickTo({ x: aimX, z: goalZ + dirZ * 0.6 }, lift, 24 + Math.random() * 8);
         B.shot = 1;
@@ -1596,6 +1709,14 @@ document.addEventListener('click', function (ev) {
     // ---------- players ----------
     const ballX = B.p.x, ballZ = B.p.z;
     const possessSide = B.held ? B.held.side : 0;
+    const pressers = [];
+    if (B.held) {
+      const def = H.players.filter(function (o) { return o.side !== B.held.side && !o.gk; });
+      def.sort(function (a, b) {
+        return Math.hypot(a.mesh.position.x - ballX, a.mesh.position.z - ballZ) - Math.hypot(b.mesh.position.x - ballX, b.mesh.position.z - ballZ);
+      });
+      pressers.push(def[0], def[1]);
+    }
     H.players.forEach(function (o) {
       const rig = o.mesh.userData.rig;
       let tx, tz;
@@ -1610,14 +1731,15 @@ document.addEventListener('click', function (ev) {
         const push = (possessSide === o.side ? 9 : -6) * (o.side > 0 ? -1 : 1);
         const bx = b.x + (ballX - b.x) * 0.42;
         const bz = b.z + push + (ballZ - b.z) * 0.34;
-        // nearest player presses the ball
+        // shape: hold a line with real spacing; only the two nearest press
         const d = Math.hypot(o.mesh.position.x - ballX, o.mesh.position.z - ballZ);
-        if (d < 9 && B.held && B.held.side !== o.side) { tx = ballX; tz = ballZ; }
-        else if (B.held === o) { tx = b.x + (ballX - b.x) * 0.2; tz = ballZ + (o.side > 0 ? 2 : -2); }
+        const presser = (pressers.indexOf(o) >= 0);
+        if (B.held === o) { tx = b.x + (ballX - b.x) * 0.18; tz = ballZ + (o.side > 0 ? 2.2 : -2.2); }
+        else if (presser) { tx = ballX + (o.side > 0 ? 1.4 : -1.4); tz = ballZ; }
         else { tx = bx; tz = bz; }
-        // run into space oscillation so movement never looks frozen
-        tx += Math.sin(t * 0.9 + o.slot * 1.7) * 1.6;
-        tz += Math.cos(t * 0.75 + o.slot) * 2.0;
+        // small drift so the shape breathes without clustering
+        tx += Math.sin(t * 0.6 + o.slot * 1.7) * 0.9;
+        tz += Math.cos(t * 0.5 + o.slot) * 1.1;
       }
       const px = o.mesh.position.x, pz = o.mesh.position.z;
       let dx = tx - px, dz = tz - pz;
@@ -1679,11 +1801,11 @@ document.addEventListener('click', function (ev) {
       R.cam.lookAt(B.p.x, 1.0, B.p.z);
     } else {
       const side = B.held ? (B.held.side > 0 ? -1 : 1) : (B.v.z > 0 ? -1 : 1);
-      const camZ = B.p.z + side * 7.2;
-      R.cam.position.x += ((B.p.x * 0.9) - R.cam.position.x) * 0.1;
-      R.cam.position.z += (camZ - R.cam.position.z) * 0.1;
-      R.cam.position.y += ((3.1 + B.p.y * 0.7) - R.cam.position.y) * 0.1;
-      R.cam.lookAt(B.p.x * 0.9, 0.9, B.p.z + side * -3.5);
+      const camZ = B.p.z + side * 5.6;
+      R.cam.position.x += ((B.p.x * 0.92) - R.cam.position.x) * 0.12;
+      R.cam.position.z += (camZ - R.cam.position.z) * 0.12;
+      R.cam.position.y += ((2.5 + B.p.y * 0.6) - R.cam.position.y) * 0.12;
+      R.cam.lookAt(B.p.x * 0.92, 1.55, B.p.z + side * -6.5);
     }
     if (H.shout) {
       const tact = m && m.tactic;
@@ -1699,7 +1821,7 @@ document.addEventListener('click', function (ev) {
     if (raf) cancelAnimationFrame(raf);
     raf = 0; last = 0;
     if (R && R.renderer) { try { R.renderer.dispose(); } catch (e) { } if (R.renderer.domElement && R.renderer.domElement.parentNode) R.renderer.domElement.parentNode.removeChild(R.renderer.domElement); }
-    R = null; H.players = []; H.ball = null; H.coach = null; H.shout = null; B.held = null;
+    R = null; H.players = []; H.ball = null; H.coach = null; H.shout = null; B.held = null; window.__m3dLive = false;
   }
   window.M3D = {
     mount: mount, dispose: function () { stopAudio(); dispose(); },
