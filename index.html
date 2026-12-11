@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v49-1797026386845">
+<meta name="build" content="v50-1797026504986">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
 </script>
 <script>
 /* ================= مدرب الأندية v8 ================= */
-const V = 'v49';
+const V = 'v50';
 const D = window.__DATA__;
 const LEAGUES = D.leagues;
 const AFRICA = D.africa;
@@ -331,10 +331,25 @@ const STADIUMS = {
   'de-fcb': ['أليانز أرينا', 75024], 'de-bvb': ['سيغنال إيدونا بارك', 81365]
 };
 function stadiumOf(id) {
+  const up = (S && S.stadUp && S.stadUp[id]) || 0;
+  const mult = 1 + 0.1 * up;
   const s = STADIUMS[id];
-  if (s) return { n: s[0], cap: s[1], real: 1 };
+  if (s) return { n: s[0], cap: Math.round(s[1] * mult), real: 1, up: up };
   const c = BY[id];
-  return { n: 'ملعب ' + (c ? c.short : 'النادي'), cap: 8000 + (c ? Math.round((c.strength - 40) * 900) : 5000), real: 0 };
+  return { n: 'ملعب ' + (c ? c.short : 'النادي'), cap: Math.round((8000 + (c ? (c.strength - 40) * 900 : 5000)) * mult), real: 0, up: up };
+}
+function scoutReport() {
+  if (!S || !S.scout || S.scout === 1) return '';
+  const opp = BY[S.scout]; if (!opp) return '';
+  const sq = squadOf(S.scout);
+  const lines = [['GK', 'حراسة'], ['DF', 'دفاع'], ['MF', 'وسط'], ['FW', 'هجوم']];
+  let weak = null, wk = 999;
+  lines.forEach(function (l) {
+    const arr = sq.filter(function (p) { return lineOf(p.pos) === l[0]; });
+    const avg = arr.length ? arr.reduce(function (s, p) { return s + p.r; }, 0) / arr.length : 40;
+    if (avg < wk) { wk = avg; weak = l[1]; }
+  });
+  return 'تقرير الكشاف: أضعف خط عند ' + opp.short + ' هو ' + weak + ' (' + Math.round(wk) + ')';
 }
 function attendanceFor(id) {
   const st = stadiumOf(id), t = S.table[id];
@@ -365,7 +380,8 @@ function spendCoins(n, what) {
   S.coins -= n;
   if (what === 'train') { S.trainLeft++; toast('جلسة تدريب زيادة'); }
   if (what === 'recover') { squadOf(S.clubId).forEach(function (p) { p.fit = clamp(p.fit + 12, 40, 100); }); toast('الفريق استرجع لياقته'); }
-  if (what === 'scout') { S.scout = 1; toast('تقرير الكشاف جاهز'); }
+  if (what === 'scout') { const fx = nextFixture(); S.scout = fx ? (fx[0] === S.clubId ? fx[1] : fx[0]) : 1; toast('تقرير الكشاف جاهز'); }
+  if (what === 'stadium') { S.stadUp = S.stadUp || {}; S.stadUp[S.clubId] = (S.stadUp[S.clubId] || 0) + 1; toast('توسيع المدرجات +10% سعة'); }
   save(); render(); return true;
 }
 function negoOpen(clubId, idx) {
@@ -747,6 +763,7 @@ function homeHTML() {
     '<div class="form" style="margin-bottom:12px">' + form + '</div>' +
     (fx ? '<button class="btn primary big" data-act="play">' + icon('play', 22) + ' العب المباراة</button>' : '<button class="btn" data-act="restart">ابدأ موسم جديد</button>') + '</div>';
 
+  if (S.scout && S.scout !== 1) next += '<div class="card flat" style="margin-bottom:12px;font-size:12.5px;font-weight:800;color:#ffd573">' + esc(scoutReport()) + '</div>';
   if (cafReady) {
     if (!S.caf.opp) S.caf.opp = cafOpponent();
     next += '<button class="btn gold" style="margin-bottom:12px" data-act="playcaf">' + icon('trophy', 20) + ' دوري أبطال أفريقيا · ' + CAF_STAGES[S.caf.stage] + ' ضد ' + esc(BY[S.caf.opp].short) + '</button>';
@@ -970,6 +987,7 @@ function coinsSheetHTML() {
     '<button class="btn" style="margin-bottom:8px" data-act="spend:train:60">جلسة تدريب زيادة · 60</button>' +
     '<button class="btn" style="margin-bottom:8px" data-act="spend:recover:40">استشفاء الفريق · 40</button>' +
     '<button class="btn" style="margin-bottom:8px" data-act="spend:scout:80">تقرير كشاف · 80</button>' +
+    '<button class="btn" style="margin-bottom:8px" data-act="spend:stadium:120">توسيع المدرجات · 120</button>' +
     '<button class="btn" data-act="closesheet">تمام</button>';
 }
 
@@ -1260,7 +1278,7 @@ document.addEventListener('click', function (ev) {
 
 /* 3D match view - low-poly, offline, three.js inlined above */
 (function () {
-  let R = null, host = null, raf = 0, last = 0, frames = 0, fpsT = 0, fps = 0;
+  let R = null, host = null, raf = 0, last = 0, frames = 0, fpsT = 0, fps = 0, cut = 0, goalT = 0, actx = null, gain = null;
   const H = { players: [], ball: null, coach: null, shout: null, mats: [] };
 
   function kit(hex) { return new THREE.Color(hex || '#1ecb83'); }
@@ -1335,13 +1353,16 @@ document.addEventListener('click', function (ev) {
     host = container;
     const w = container.clientWidth || 360, h = container.clientHeight || 240;
     const renderer = new THREE.WebGLRenderer({ antialias: quality === 'high', alpha: false, powerPreference: 'low-power' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : 1));
-    renderer.setSize(w, h, false);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1));
+    renderer.setSize(w, h, true);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     container.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a1424);
     scene.fog = new THREE.Fog(0x0a1424, 90, 190);
-    const cam = new THREE.PerspectiveCamera(52, w / h, 0.5, 320);
+    const cam = new THREE.PerspectiveCamera(62, w / h, 0.4, 320);
     cam.position.set(0, 16, 40);
     scene.add(new THREE.HemisphereLight(0xdfefff, 0x1a3324, 0.95));
     const dir = new THREE.DirectionalLight(0xffffff, quality === 'high' ? 0.9 : 0.7);
@@ -1367,8 +1388,26 @@ document.addEventListener('click', function (ev) {
     H.shout = shoutSprite('يلا بينا'); H.shout.position.set(-25, 4.2, 26); H.shout.rotation.y = Math.PI / 2; scene.add(H.shout);
     H.shoutT = 0;
     window.__m3d = { fps: function () { return fps; } };
+    if (S.snd !== 0) startAudio();
     loop();
   }
+
+  function startAudio() {
+    try {
+      if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; actx = new AC(); }
+      if (gain) return;
+      const len = actx.sampleRate * 2;
+      const buf = actx.createBuffer(1, len, actx.sampleRate);
+      const data = buf.getChannelData(0);
+      let lastV = 0;
+      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; lastV = (lastV + 0.02 * w) / 1.02; data[i] = lastV * 3.2; }
+      const src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+      gain = actx.createGain(); gain.gain.value = 0.045;
+      src.connect(lp); lp.connect(gain); gain.connect(actx.destination); src.start(0);
+    } catch (e) { }
+  }
+  function stopAudio() { if (gain) { try { gain.disconnect(); } catch (e) { } gain = null; } }
 
   function slotPos(slot, side) {
     const f = FORMATIONS[S.formation] || FORMATIONS['4-3-3'];
@@ -1405,11 +1444,11 @@ document.addEventListener('click', function (ev) {
       o.mesh.rotation.y = o.side > 0 ? Math.PI : 0;
     });
     // camera: broadcast follow behind the ball
-    const camZ = H.ball.position.z + (carrierSide > 0 ? 15 : -15);
-    R.cam.position.x += ((H.ball.position.x * 0.45) - R.cam.position.x) * 0.07;
-    R.cam.position.z += (camZ - R.cam.position.z) * 0.06;
-    R.cam.position.y = 9.5 + Math.abs(H.ball.position.z) * 0.03;
-    R.cam.lookAt(H.ball.position.x * 0.6, 1.2, H.ball.position.z - (carrierSide > 0 ? 14 : -14));
+    const camZ = H.ball.position.z + (carrierSide > 0 ? 11 : -11);
+    R.cam.position.x += ((H.ball.position.x * 0.5) - R.cam.position.x) * 0.08;
+    R.cam.position.z += (camZ - R.cam.position.z) * 0.07;
+    R.cam.position.y = 5.6 + Math.abs(H.ball.position.z) * 0.02;
+    R.cam.lookAt(H.ball.position.x * 0.6, 1.1, H.ball.position.z - (carrierSide > 0 ? 16 : -16));
     // coach shout tied to the current tactic call
     if (H.shout) {
       const tact = m && m.tactic;
@@ -1417,6 +1456,22 @@ document.addEventListener('click', function (ev) {
       if (H.shoutText !== txt) { H.shout.material.map.dispose(); const s2 = shoutSprite(txt); H.shout.material.map = s2.material.map; H.shout.material.needsUpdate = true; H.shoutText = txt; }
       H.shout.position.y = 3.4 + Math.sin(t * 2) * 0.12;
       H.shout.lookAt(R.cam.position);
+    }
+    if (cut > 0) {
+      cut -= 0.016;
+      const c = H.coach.position;
+      R.cam.position.x += ((c.x + 3.2) - R.cam.position.x) * 0.16;
+      R.cam.position.z += ((c.z + 4.2) - R.cam.position.z) * 0.16;
+      R.cam.position.y += (2.4 - R.cam.position.y) * 0.16;
+      R.cam.lookAt(c.x, 1.5, c.z);
+    }
+    if (goalT > 0) {
+      goalT -= 0.016;
+      const sc = H.ball.position;
+      R.cam.position.x += ((sc.x + 4) - R.cam.position.x) * 0.12;
+      R.cam.position.z += ((sc.z + 7) - R.cam.position.z) * 0.12;
+      R.cam.position.y += (3.2 - R.cam.position.y) * 0.12;
+      R.cam.lookAt(sc.x, 0.5, sc.z);
     }
     R.renderer.render(R.scene, R.cam);
   }
@@ -1427,7 +1482,13 @@ document.addEventListener('click', function (ev) {
     if (R && R.renderer) { try { R.renderer.dispose(); } catch (e) { } if (R.renderer.domElement && R.renderer.domElement.parentNode) R.renderer.domElement.parentNode.removeChild(R.renderer.domElement); }
     R = null; H.players = []; H.ball = null; H.coach = null; H.shout = null;
   }
-  window.M3D = { mount: mount, dispose: dispose, fps: function () { return fps; } };
+  window.M3D = {
+    mount: mount, dispose: function () { stopAudio(); dispose(); },
+    fps: function () { return fps; },
+    cutaway: function () { cut = 2.6; },
+    goal: function () { goalT = 2.2; },
+    snd: function (on) { if (on) startAudio(); else stopAudio(); }
+  };
 })();
 
 </script>
