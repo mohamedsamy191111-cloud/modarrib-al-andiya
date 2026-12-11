@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v48-1797026261600">
+<meta name="build" content="v49-1797026386845">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
 </script>
 <script>
 /* ================= مدرب الأندية v8 ================= */
-const V = 'v48';
+const V = 'v49';
 const D = window.__DATA__;
 const LEAGUES = D.leagues;
 const AFRICA = D.africa;
@@ -432,7 +432,7 @@ function newGame(leagueId, clubId, mode) {
     round: 0, budget: club.budget, squads: squads, ids: ids,
     fixtures: makeFixtures(ids), table: newTable(ids),
     formation: '4-3-3', lineup: lineup, form: {}, trainLeft: 1,
-    coins: 150, quests: freshQuests(), nego: null, stadium: {}, scout: null, lastCoins: 0,
+    coins: 150, quests: freshQuests(), nego: null, stadium: {}, scout: null, lastCoins: 0, q3d: 'low',
     caf: { stage: 0, opp: null, out: false }, screen: 'home', tab: 'home',
     history: [], match: null, sel: null
   };
@@ -1275,14 +1275,17 @@ document.addEventListener('click', function (ev) {
   }
   function playerMesh(color, num, name) {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.3, 1.05, 7), new THREE.MeshLambertMaterial({ color: color }));
-    body.position.y = 0.72; g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe8c9a0 }));
-    head.position.y = 1.42; g.add(head);
-    const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.45, 6), new THREE.MeshLambertMaterial({ color: 0x0d1b2a }));
-    legs.position.y = 0.22; g.add(legs);
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), new THREE.MeshBasicMaterial({ map: numberTex(num, name, color), transparent: true }));
-    back.position.set(0, 0.95, -0.31); back.rotation.y = Math.PI; g.add(back);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 1.25, 7), new THREE.MeshLambertMaterial({ color: color }));
+    body.position.y = 0.85; g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe8c9a0 }));
+    head.position.y = 1.68; g.add(head);
+    const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.3, 0.5, 6), new THREE.MeshLambertMaterial({ color: 0x0d1b2a }));
+    legs.position.y = 0.25; g.add(legs);
+    const t = numberTex(num, name, color);
+    const b1 = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+    b1.position.set(0, 1.1, -0.42); b1.rotation.y = Math.PI; g.add(b1);
+    const b2 = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+    b2.position.set(0, 1.1, 0.42); g.add(b2);
     return g;
   }
   function pitch() {
@@ -1360,8 +1363,8 @@ document.addEventListener('click', function (ev) {
     H.ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }));
     scene.add(H.ball);
     H.coach = coachMesh(kit(homeClub.c2));
-    H.coach.position.set(-38, 0, 6); scene.add(H.coach);
-    H.shout = shoutSprite('يلا بينا'); H.shout.position.set(-31, 3.4, 6); H.shout.rotation.y = Math.PI / 2; scene.add(H.shout);
+    H.coach.position.set(-33, 0, 26); scene.add(H.coach);
+    H.shout = shoutSprite('يلا بينا'); H.shout.position.set(-25, 4.2, 26); H.shout.rotation.y = Math.PI / 2; scene.add(H.shout);
     H.shoutT = 0;
     window.__m3d = { fps: function () { return fps; } };
     loop();
@@ -1402,11 +1405,11 @@ document.addEventListener('click', function (ev) {
       o.mesh.rotation.y = o.side > 0 ? Math.PI : 0;
     });
     // camera: broadcast follow behind the ball
-    const camZ = H.ball.position.z + (carrierSide > 0 ? 20 : -20);
-    R.cam.position.x += ((H.ball.position.x * 0.35) - R.cam.position.x) * 0.06;
-    R.cam.position.z += (camZ - R.cam.position.z) * 0.05;
-    R.cam.position.y = 13 + Math.abs(H.ball.position.z) * 0.05;
-    R.cam.lookAt(H.ball.position.x * 0.5, 0, H.ball.position.z - (carrierSide > 0 ? 10 : -10));
+    const camZ = H.ball.position.z + (carrierSide > 0 ? 15 : -15);
+    R.cam.position.x += ((H.ball.position.x * 0.45) - R.cam.position.x) * 0.07;
+    R.cam.position.z += (camZ - R.cam.position.z) * 0.06;
+    R.cam.position.y = 9.5 + Math.abs(H.ball.position.z) * 0.03;
+    R.cam.lookAt(H.ball.position.x * 0.6, 1.2, H.ball.position.z - (carrierSide > 0 ? 14 : -14));
     // coach shout tied to the current tactic call
     if (H.shout) {
       const tact = m && m.tactic;
