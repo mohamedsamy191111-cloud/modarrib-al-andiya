@@ -210,7 +210,7 @@ function buildSquad(club) {
   const list = D.squads[club.id] || [];
   return list.map(function (e, i) {
     const pos = e[1];
-    const base = 46 + (club.strength - 46) * 0.82 + Math.round(h32(e[0] + i) * 12) + (pos === 'FW' ? 2 : pos === 'GK' ? 1 : 0);
+    const base = 43 + (club.strength - 43) * 0.74 + Math.round(h32(e[0] + i) * 14) + (pos === 'FW' ? 2 : pos === 'GK' ? 1 : 0);
     return { n: e[0], pos: pos, r: clamp(Math.round(base), 48, 93), fit: 100, inj: 0 };
   });
 }
@@ -634,7 +634,7 @@ function squadHTML() {
     pitch + benchHTML;
 }
 
-function price(p) { return Math.round(Math.pow(Math.max(0, p.r - 50), 2) / 6 + 4); }
+function price(p) { return Math.round(Math.pow(Math.max(0, p.r - 50), 2) / 13 + 3); }
 let marketTab = 'buy';
 function marketHTML() {
   const sq = squadOf(S.clubId);
