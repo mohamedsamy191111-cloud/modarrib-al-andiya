@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v16-1797017166449">
+<meta name="build" content="v16-1797017254698">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -601,7 +601,7 @@ function homeHTML() {
     '<button class="tile" data-act="go:market"><i class="ic">' + icon('coin', 22, '#ffc247') + '</i><b>السوق</b><span>اشتري وبيع</span></button>' +
     '<button class="tile" data-act="go:table"><i class="ic">' + icon('chart', 22, '#9effc9') + '</i><b>الدوري</b><span>الترتيب والنتائج</span></button>' +
     '<button class="tile" data-act="go:train"><i class="ic">' + icon('gym', 22, '#ffb3c1') + '</i><b>التدريب</b><span>' + (S.trainLeft ? 'جلسة متاحة' : 'خلصت جلسات الجولة') + '</span></button>' +
-    '</div>' + '<button class="btn" style="margin-bottom:12px" data-act="resign">🚪 استقالة وتدريب نادي تاني</button>' + lastResultsHTML();
+    '</div>' + '<button class="btn" style="margin-bottom:12px" data-act="resign">' + icon('sub', 18) + ' استقالة وتدريب نادي تاني</button>' + lastResultsHTML();
 }
 
 function cafOpponent() {
