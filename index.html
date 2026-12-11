@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v50-1797026504986">
+<meta name="build" content="v51-1797026687265">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
 </script>
 <script>
 /* ================= مدرب الأندية v8 ================= */
-const V = 'v50';
+const V = 'v51';
 const D = window.__DATA__;
 const LEAGUES = D.leagues;
 const AFRICA = D.africa;
@@ -341,6 +341,9 @@ function stadiumOf(id) {
 function scoutReport() {
   if (!S || !S.scout || S.scout === 1) return '';
   const opp = BY[S.scout]; if (!opp) return '';
+  const fx = nextFixture();
+  const live = fx && (fx[0] === S.scout || fx[1] === S.scout);
+  if (!live) return '';
   const sq = squadOf(S.scout);
   const lines = [['GK', 'حراسة'], ['DF', 'دفاع'], ['MF', 'وسط'], ['FW', 'هجوم']];
   let weak = null, wk = 999;
@@ -579,6 +582,7 @@ function fastForward(m) {
 function finishMatch(m) {
   if (m.done) return;
   m.done = true; m.playing = false;
+  if (S.scout && (m.home === S.scout || m.away === S.scout)) S.scout = null;
   if (TICK) { clearInterval(TICK); TICK = null; }
   m.events.unshift({ m: 90, t: 'big', k: 'ft', x: 'نهاية المباراة', s: m.hs + ' - ' + m.as });
   const isHome = m.home === S.clubId;
@@ -1279,50 +1283,87 @@ document.addEventListener('click', function (ev) {
 /* 3D match view - low-poly, offline, three.js inlined above */
 (function () {
   let R = null, host = null, raf = 0, last = 0, frames = 0, fpsT = 0, fps = 0, cut = 0, goalT = 0, actx = null, gain = null;
-  const H = { players: [], ball: null, coach: null, shout: null, mats: [] };
+  const H = { players: [], ball: null, coach: null, shout: null };
+  const B = { p: null, v: null, held: null, cool: 0.4, lastKick: 0, shot: 0 };
+  const PITCH_W = 68, PITCH_L = 105, GOAL_HALF = 3.66, GOAL_H = 2.44, POST = 3.66;
+  let goalCount = [0, 0], flash = 0;
 
   function kit(hex) { return new THREE.Color(hex || '#1ecb83'); }
-  function numberTex(num, name, col) {
+  function numberTex(num, name) {
     const c = document.createElement('canvas'); c.width = 128; c.height = 128;
     const g = c.getContext('2d');
-    g.fillStyle = 'rgba(0,0,0,0)'; g.fillRect(0, 0, 128, 128);
+    g.clearRect(0, 0, 128, 128);
     g.fillStyle = '#ffffff'; g.font = 'bold 74px Cairo, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(String(num || ''), 64, 58);
     g.font = 'bold 20px Cairo, sans-serif'; g.fillText((name || '').slice(0, 9), 64, 108);
     const t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
   }
-  function playerMesh(color, num, name) {
+  // ---- rigged player: torso, head, 2 arms, 2 legs on pivots ----
+  function playerMesh(color, num, name, skin) {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 1.25, 7), new THREE.MeshLambertMaterial({ color: color }));
-    body.position.y = 0.85; g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe8c9a0 }));
-    head.position.y = 1.68; g.add(head);
-    const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.3, 0.5, 6), new THREE.MeshLambertMaterial({ color: 0x0d1b2a }));
-    legs.position.y = 0.25; g.add(legs);
-    const t = numberTex(num, name, color);
-    const b1 = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
-    b1.position.set(0, 1.1, -0.42); b1.rotation.y = Math.PI; g.add(b1);
-    const b2 = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
-    b2.position.set(0, 1.1, 0.42); g.add(b2);
+    const kitMat = new THREE.MeshLambertMaterial({ color: color });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x101a26 });
+    const skinMat = new THREE.MeshLambertMaterial({ color: skin || 0xe8c9a0 });
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.86, 7), kitMat);
+    torso.position.y = 1.28; g.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 8, 6), skinMat);
+    head.position.y = 1.86; g.add(head);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.215, 8, 5, 0, Math.PI * 2, 0, 1.1), new THREE.MeshLambertMaterial({ color: 0x201a15 }));
+    hair.position.y = 1.88; g.add(hair);
+    function limb(len, rad, mat) {
+      const pivot = new THREE.Group();
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 0.85, len, 5), mat);
+      m.position.y = -len / 2; pivot.add(m);
+      return pivot;
+    }
+    const hipY = 0.85;
+    const legL = limb(0.86, 0.13, darkMat); legL.position.set(-0.15, hipY, 0); g.add(legL);
+    const legR = limb(0.86, 0.13, darkMat); legR.position.set(0.15, hipY, 0); g.add(legR);
+    const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.3), darkMat); bootL.position.set(0, -0.88, 0.06); legL.add(bootL);
+    const bootR = bootL.clone(); bootR.position.set(0, -0.88, 0.06); legR.add(bootR);
+    const armL = limb(0.62, 0.09, skinMat); armL.position.set(-0.34, 1.62, 0); g.add(armL);
+    const armR = limb(0.62, 0.09, skinMat); armR.position.set(0.34, 1.62, 0); g.add(armR);
+    const t = numberTex(num, name);
+    const b1 = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+    b1.position.set(0, 1.3, -0.31); b1.rotation.y = Math.PI; g.add(b1);
+    const b2 = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+    b2.position.set(0, 1.3, 0.31); g.add(b2);
+    g.userData.rig = { legL: legL, legR: legR, armL: armL, armR: armR, torso: torso, head: head };
     return g;
   }
   function pitch() {
     const g = new THREE.Group();
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(68, 105), new THREE.MeshLambertMaterial({ color: 0x1f6b3a }));
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(PITCH_W, PITCH_L), new THREE.MeshLambertMaterial({ color: 0x1f6b3a }));
     grass.rotation.x = -Math.PI / 2; g.add(grass);
     for (let i = 0; i < 10; i++) {
-      const st = new THREE.Mesh(new THREE.PlaneGeometry(68, 10.5), new THREE.MeshLambertMaterial({ color: i % 2 ? 0x21743f : 0x1e6637 }));
+      const st = new THREE.Mesh(new THREE.PlaneGeometry(PITCH_W, 10.5), new THREE.MeshLambertMaterial({ color: i % 2 ? 0x21743f : 0x1e6637 }));
       st.rotation.x = -Math.PI / 2; st.position.set(0, 0.01, -52.5 + 10.5 * i + 5.25); g.add(st);
     }
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const mk = function (w, h, x, z) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lineMat); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.02, z); g.add(m); };
-    mk(68, 0.4, 0, 0); mk(0.4, 105, -34, 0); mk(0.4, 105, 34, 0); mk(68, 0.4, 0, -52.5); mk(68, 0.4, 0, 52.5);
+    mk(PITCH_W, 0.4, 0, 0); mk(0.4, PITCH_L, -34, 0); mk(0.4, PITCH_L, 34, 0); mk(PITCH_W, 0.4, 0, -52.5); mk(PITCH_W, 0.4, 0, 52.5);
     mk(40, 0.4, 0, -36); mk(40, 0.4, 0, 36);
     const ring = new THREE.Mesh(new THREE.RingGeometry(9, 9.4, 32), lineMat);
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
-    const box1 = new THREE.Mesh(new THREE.BoxGeometry(20, 2.2, 0.3), new THREE.MeshLambertMaterial({ color: 0xf2f6ff }));
-    box1.position.set(0, 1.1, -51.4); g.add(box1);
-    const box2 = box1.clone(); box2.position.z = 51.4; g.add(box2);
+    // goals: posts, bar, net
+    [1, -1].forEach(function (s) {
+      const gz = s * 52.5;
+      const postMat = new THREE.MeshLambertMaterial({ color: 0xf4f7ff });
+      [-POST, POST].forEach(function (x) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, GOAL_H, 6), postMat);
+        p.position.set(x, GOAL_H / 2, gz); g.add(p);
+      });
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, POST * 2, 6), postMat);
+      bar.rotation.z = Math.PI / 2; bar.position.set(0, GOAL_H, gz); g.add(bar);
+      const netMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, side: THREE.DoubleSide });
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(POST * 2, GOAL_H), netMat);
+      back.position.set(0, GOAL_H / 2, gz + s * 1.9); g.add(back);
+      const top = new THREE.Mesh(new THREE.PlaneGeometry(POST * 2, 1.9), netMat);
+      top.rotation.x = Math.PI / 2; top.position.set(0, GOAL_H, gz + s * 0.95); g.add(top);
+      const sideL = new THREE.Mesh(new THREE.PlaneGeometry(1.9, GOAL_H), netMat);
+      sideL.rotation.y = Math.PI / 2; sideL.position.set(-POST, GOAL_H / 2, gz + s * 0.95); g.add(sideL);
+      const sideR = sideL.clone(); sideR.position.x = POST; g.add(sideR);
+    });
     return g;
   }
   function coachMesh(color) {
@@ -1343,8 +1384,7 @@ document.addEventListener('click', function (ev) {
     g.fillStyle = '#ffd573'; g.font = 'bold 52px Cairo, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, 256, 66);
     const t = new THREE.CanvasTexture(c); t.needsUpdate = true;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
-    return m;
+    return new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
   }
 
   function mount(container, quality) {
@@ -1361,9 +1401,9 @@ document.addEventListener('click', function (ev) {
     container.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a1424);
-    scene.fog = new THREE.Fog(0x0a1424, 90, 190);
-    const cam = new THREE.PerspectiveCamera(62, w / h, 0.4, 320);
-    cam.position.set(0, 16, 40);
+    scene.fog = new THREE.Fog(0x0a1424, 95, 200);
+    const cam = new THREE.PerspectiveCamera(60, w / h, 0.4, 320);
+    cam.position.set(0, 14, 42);
     scene.add(new THREE.HemisphereLight(0xdfefff, 0x1a3324, 0.95));
     const dir = new THREE.DirectionalLight(0xffffff, quality === 'high' ? 0.9 : 0.7);
     dir.position.set(30, 60, 20); scene.add(dir);
@@ -1372,22 +1412,27 @@ document.addEventListener('click', function (ev) {
     const m = S.match;
     const homeClub = BY[m.home], awayClub = BY[m.away];
     const f = FORMATIONS[S.formation] || FORMATIONS['4-3-3'];
-    const slots = f.pos;
     for (let i = 0; i < 11; i++) {
       const pm = playerMesh(kit(homeClub.c1), i + 1, homeClub.short);
-      scene.add(pm); H.players.push({ mesh: pm, side: 1, slot: i });
+      const sp = slotPos(i, 1);
+      pm.position.set(sp.x, 0, sp.z);
+      scene.add(pm); H.players.push({ mesh: pm, side: 1, slot: i, base: sp, vel: { x: 0, z: 0 }, phase: Math.random() * 6, dive: 0, gk: (i === 0) });
     }
     for (let i = 0; i < 11; i++) {
       const pm = playerMesh(kit(awayClub.c1), i + 1, awayClub.short);
-      scene.add(pm); H.players.push({ mesh: pm, side: -1, slot: i });
+      const sp = slotPos(i, -1);
+      pm.position.set(sp.x, 0, sp.z);
+      scene.add(pm); H.players.push({ mesh: pm, side: -1, slot: i, base: sp, vel: { x: 0, z: 0 }, phase: Math.random() * 6, dive: 0, gk: (i === 0) });
     }
-    H.ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    H.ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }));
     scene.add(H.ball);
+    B.p = new THREE.Vector3(0, 0.24, 0); B.v = new THREE.Vector3(0, 0, 0);
+    B.held = null; B.cool = 0.6; B.shot = 0; goalCount = [0, 0];
+    H.ball.position.copy(B.p);
     H.coach = coachMesh(kit(homeClub.c2));
     H.coach.position.set(-33, 0, 26); scene.add(H.coach);
-    H.shout = shoutSprite('يلا بينا'); H.shout.position.set(-25, 4.2, 26); H.shout.rotation.y = Math.PI / 2; scene.add(H.shout);
-    H.shoutT = 0;
-    window.__m3d = { fps: function () { return fps; } };
+    H.shout = shoutSprite('يلا بينا'); H.shout.position.set(-25, 4.2, 26); scene.add(H.shout);
+    window.__m3d = { fps: function () { return fps; }, goals: function () { return goalCount.slice(); } };
     if (S.snd !== 0) startAudio();
     loop();
   }
@@ -1408,13 +1453,76 @@ document.addEventListener('click', function (ev) {
     } catch (e) { }
   }
   function stopAudio() { if (gain) { try { gain.disconnect(); } catch (e) { } gain = null; } }
+  function kickSound(power) {
+    if (!actx || S.snd === 0) return;
+    try {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'triangle'; o.frequency.value = 120 + power * 60;
+      g.gain.value = 0.05 + power * 0.05;
+      o.connect(g); g.connect(actx.destination);
+      o.start(); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.09);
+      o.stop(actx.currentTime + 0.1);
+    } catch (e) { }
+  }
 
   function slotPos(slot, side) {
     const f = FORMATIONS[S.formation] || FORMATIONS['4-3-3'];
     const p = f.pos[slot] || [50, 50];
-    const x = (p[0] - 50) / 50 * 30;
-    const z = (p[1] - 50) / 50 * 48 * (side > 0 ? 1 : -1);
+    const x = (p[0] - 50) / 50 * 28;
+    const z = (p[1] - 50) / 50 * 46 * (side > 0 ? 1 : -1);
     return { x: x, z: z };
+  }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function sideOf(pl) { return pl.side > 0 ? 1 : -1; }
+
+  // ---- ball physics ----
+  function stepBall(dt) {
+    const v = B.v;
+    const onGround = B.p.y <= 0.25;
+    if (!onGround) {
+      v.y -= 24 * dt;
+    } else {
+      B.p.y = 0.24;
+      if (v.y < 0) v.y = -v.y * 0.5;                 // bounce
+      if (Math.abs(v.y) < 0.8) v.y = 0;
+      // rolling friction + air drag
+      const sp = Math.hypot(v.x, v.z);
+      if (sp > 0.02) {
+        const dec = (2.6 + sp * 0.22) * dt;
+        const k = Math.max(0, sp - dec) / sp;
+        v.x *= k; v.z *= k;
+      } else { v.x = 0; v.z = 0; }
+    }
+    B.p.x += v.x * dt; B.p.y += v.y * dt; B.p.z += v.z * dt;
+    if (B.p.y < 0.24) B.p.y = 0.24;
+    // posts
+    if (Math.abs(B.p.z) > 51.9 && Math.abs(B.p.z) < 53.2) {
+      if (Math.abs(Math.abs(B.p.x) - POST) < 0.3 && B.p.y < GOAL_H) { v.x = -v.x * 0.7; v.z *= 0.6; kickSound(0.7); }
+      if (Math.abs(B.p.y - GOAL_H) < 0.25) { v.y = -Math.abs(v.y) * 0.6; v.z *= 0.7; kickSound(0.6); }
+    }
+    // goal / out
+    if (Math.abs(B.p.z) > 52.5 && Math.abs(B.p.x) < POST && B.p.y < GOAL_H) {
+      const s = B.p.z > 0 ? 1 : -1;
+      goalCount[s > 0 ? 0 : 1]++;
+      goalT = 2.6; flash = 1;
+      setTimeout(resetBall, 1600);
+      B.v.set(0, 0, 0); B.held = null; B.cool = 99;
+      return;
+    }
+    if (Math.abs(B.p.x) > PITCH_W / 2 + 1 || Math.abs(B.p.z) > PITCH_L / 2 + 1.5) { resetBall(); }
+  }
+  function resetBall() {
+    B.p.set(0, 0.24, (Math.random() - 0.5) * 6); B.v.set(0, 0, 0);
+    B.held = null; B.cool = 0.5;
+    H.players.forEach(function (o) { const s = slotPos(o.slot, o.side); o.mesh.position.set(s.x, 0, s.z); });
+  }
+  function kickTo(target, lift, speed) {
+    const dx = target.x - B.p.x, dz = target.z - B.p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const t = clamp(d / speed, 0.25, 1.8);
+    B.v.set(dx / t, lift, dz / t);
+    kickSound(clamp(speed / 26, 0.2, 1));
+    B.held = null; B.cool = 0.35; B.lastKick = R ? R.t : 0;
   }
 
   function loop(ts) {
@@ -1422,56 +1530,167 @@ document.addEventListener('click', function (ev) {
     if (!R) return;
     const now = ts || 0;
     if (last) { frames++; fpsT += (now - last); if (fpsT > 500) { fps = Math.round(frames * 1000 / fpsT); frames = 0; fpsT = 0; } }
+    const dt = last ? clamp((now - last) / 1000, 0.008, 0.05) : 0.016;
     last = now;
-    R.t += 0.016;
-    const m = S.match;
-    const step = R.quality === 'high' ? 1 : 1;
-    // ball target: alternate possession every ~3s, biased toward the stronger side
+    R.t += dt;
     const t = R.t;
-    const carrierSide = (Math.floor(t / 3) % 2 === 0) ? 1 : -1;
-    const slot = Math.floor(t / 3) % 11;
-    const p = slotPos(slot, carrierSide);
-    const prog = (t % 3) / 3;
-    const bx = p.x * (1 - prog) + (carrierSide > 0 ? -6 : 6) * prog;
-    const bz = p.z * (1 - prog * 0.55) + (carrierSide > 0 ? -34 : 34) * prog * 0.55;
-    if (H.ball) { H.ball.position.x += (bx - H.ball.position.x) * 0.12; H.ball.position.z += (bz - H.ball.position.z) * 0.12; H.ball.position.y = 0.36 + Math.abs(Math.sin(t * 3)) * 0.12; }
-    H.players.forEach(function (o) {
-      const s = slotPos(o.slot, o.side);
-      const jitter = Math.sin(t * 1.3 + o.slot + o.side) * 0.7;
-      const ox = o.mesh.position.x, oz = o.mesh.position.z;
-      o.mesh.position.x = ox + ((s.x + jitter) - ox) * 0.05;
-      o.mesh.position.z = oz + ((s.z + jitter * 0.6) - oz) * 0.05;
-      o.mesh.rotation.y = o.side > 0 ? Math.PI : 0;
-    });
-    // camera: broadcast follow behind the ball
-    const camZ = H.ball.position.z + (carrierSide > 0 ? 11 : -11);
-    R.cam.position.x += ((H.ball.position.x * 0.5) - R.cam.position.x) * 0.08;
-    R.cam.position.z += (camZ - R.cam.position.z) * 0.07;
-    R.cam.position.y = 5.6 + Math.abs(H.ball.position.z) * 0.02;
-    R.cam.lookAt(H.ball.position.x * 0.6, 1.1, H.ball.position.z - (carrierSide > 0 ? 16 : -16));
-    // coach shout tied to the current tactic call
-    if (H.shout) {
-      const tact = m && m.tactic;
-      const txt = tact === 'atk' ? 'هجوم يا ولاد' : tact === 'def' ? 'ارجعوا ورا' : 'حافظوا على الكورة';
-      if (H.shoutText !== txt) { H.shout.material.map.dispose(); const s2 = shoutSprite(txt); H.shout.material.map = s2.material.map; H.shout.material.needsUpdate = true; H.shoutText = txt; }
-      H.shout.position.y = 3.4 + Math.sin(t * 2) * 0.12;
-      H.shout.lookAt(R.cam.position);
+    const m = S.match;
+
+    // ---------- ball ----------
+    if (B.held) {
+      const h = B.held.mesh.position;
+      B.p.set(h.x + Math.sin(h.rotation.y) * 0.55, 0.26, h.z + Math.cos(h.rotation.y) * 0.55);
+      B.v.set(0, 0, 0);
+    } else {
+      stepBall(dt);
     }
+    // possession / next action
+    if (!B.held) {
+      B.cool -= dt;
+      if (B.cool <= 0) {
+        // nearest player controls if ball slow enough
+        const sp = Math.hypot(B.v.x, B.v.z);
+        let best = null, bd = 4.2;
+        H.players.forEach(function (o) {
+          const d = Math.hypot(o.mesh.position.x - B.p.x, o.mesh.position.z - B.p.z);
+          if (d < bd && !o.gk) { bd = d; best = o; }
+        });
+        if (sp < 9 && best) { B.held = best; B.cool = 0.5 + Math.random() * 0.5; }
+        else if (sp < 0.6) { resetBall(); }
+      }
+    }
+    // carrier decides: pass, shot, or carry
+    if (B.held && B.cool <= 0) {
+      const c = B.held;
+      const dirZ = c.side > 0 ? -1 : 1;                 // attacking direction
+      const goalZ = dirZ * 52.5;
+      const distGoal = Math.abs(goalZ - c.mesh.position.z);
+      const mates = H.players.filter(function (o) { return o.side === c.side && o !== c && !o.gk; });
+      if (distGoal < 26 && Math.random() < 0.55) {
+        // SHOT at goal mouth
+        const aimX = (Math.random() - 0.5) * POST * 1.7;
+        const lift = (Math.random() < 0.45 ? 2.2 : 0.6) + Math.random() * 1.4;
+        kickTo({ x: aimX, z: goalZ + dirZ * 0.6 }, lift, 24 + Math.random() * 8);
+        B.shot = 1;
+        H.players.forEach(function (o) { if (o.gk && o.side !== c.side) o.dive = 1; });
+      } else if (Math.random() < 0.75) {
+        // PASS to a teammate ahead
+        let pick = null, bs = -1e9;
+        mates.forEach(function (o) {
+          const ahead = (o.mesh.position.z - c.mesh.position.z) * dirZ;
+          const d = Math.hypot(o.mesh.position.x - c.mesh.position.x, o.mesh.position.z - c.mesh.position.z);
+          const sc = ahead * 1.4 - Math.abs(d - 14) * 0.8 + Math.random() * 6;
+          if (sc > bs) { bs = sc; pick = o; }
+        });
+        if (pick) {
+          const ground = Math.random() < 0.75;
+          kickTo({ x: pick.mesh.position.x, z: pick.mesh.position.z }, ground ? 0 : 3.2, ground ? 15 + Math.random() * 7 : 17);
+        }
+      } else {
+        // CLEARANCE upfield
+        kickTo({ x: (Math.random() - 0.5) * 40, z: goalZ }, 6.5, 22);
+      }
+    }
+    if (B.cool > 0 && !B.held) B.cool -= dt * 0.15;
+
+    // ---------- players ----------
+    const ballX = B.p.x, ballZ = B.p.z;
+    const possessSide = B.held ? B.held.side : 0;
+    H.players.forEach(function (o) {
+      const rig = o.mesh.userData.rig;
+      let tx, tz;
+      if (o.gk) {
+        const gz = -sideOf(o) * 0; // keeper defends own goal: side 1 attacks -z so defends +z
+        const ownGoalZ = (o.side > 0 ? 1 : -1) * 50.5;
+        tx = clamp(ballX * 0.35, -6, 6);
+        tz = ownGoalZ + clamp((ballZ - ownGoalZ) * 0.06, -3.5, 2.5);
+      } else {
+        const b = o.base;
+        // shape: shift with the ball, push up when your team has it, drop when defending
+        const push = (possessSide === o.side ? 9 : -6) * (o.side > 0 ? -1 : 1);
+        const bx = b.x + (ballX - b.x) * 0.42;
+        const bz = b.z + push + (ballZ - b.z) * 0.34;
+        // nearest player presses the ball
+        const d = Math.hypot(o.mesh.position.x - ballX, o.mesh.position.z - ballZ);
+        if (d < 9 && B.held && B.held.side !== o.side) { tx = ballX; tz = ballZ; }
+        else if (B.held === o) { tx = b.x + (ballX - b.x) * 0.2; tz = ballZ + (o.side > 0 ? 2 : -2); }
+        else { tx = bx; tz = bz; }
+        // run into space oscillation so movement never looks frozen
+        tx += Math.sin(t * 0.9 + o.slot * 1.7) * 1.6;
+        tz += Math.cos(t * 0.75 + o.slot) * 2.0;
+      }
+      const px = o.mesh.position.x, pz = o.mesh.position.z;
+      let dx = tx - px, dz = tz - pz;
+      const dist = Math.hypot(dx, dz);
+      const maxSp = B.held === o ? 5.4 : (dist > 12 ? 7.6 : 6.2);
+      const want = Math.min(maxSp, dist * 2.4);
+      const nx = dist > 0.001 ? dx / dist : 0, nz = dist > 0.001 ? dz / dist : 0;
+      o.vel.x += (nx * want - o.vel.x) * Math.min(1, dt * 7);
+      o.vel.z += (nz * want - o.vel.z) * Math.min(1, dt * 7);
+      o.mesh.position.x += o.vel.x * dt;
+      o.mesh.position.z += o.vel.z * dt;
+      o.mesh.position.x = clamp(o.mesh.position.x, -33, 33);
+      o.mesh.position.z = clamp(o.mesh.position.z, -51, 51);
+      const speed = Math.hypot(o.vel.x, o.vel.z);
+      // face movement, or the ball when standing
+      let face;
+      if (speed > 0.6) face = Math.atan2(o.vel.x, o.vel.z);
+      else face = Math.atan2(ballX - o.mesh.position.x, ballZ - o.mesh.position.z);
+      let cur = o.mesh.rotation.y;
+      let diff = ((face - cur + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      o.mesh.rotation.y = cur + diff * Math.min(1, dt * 9);
+      // ---- stride animation ----
+      const stride = clamp(speed / 5.2, 0, 1.35);
+      o.phase += dt * (2.2 + speed * 2.1);
+      const sw = Math.sin(o.phase);
+      const amp = 0.35 + stride * 0.75;
+      if (o.dive > 0) {
+        o.dive -= dt * 1.4;
+        rig.legL.rotation.x = -1.1; rig.legR.rotation.x = -0.8;
+        rig.armL.rotation.x = -2.1; rig.armR.rotation.x = -1.9;
+        o.mesh.rotation.z = Math.sin(clamp(o.dive, 0, 1) * Math.PI) * 1.1 * (ballX > o.mesh.position.x ? -1 : 1);
+        o.mesh.position.y = Math.sin(clamp(o.dive, 0, 1) * Math.PI) * 0.55;
+        if (o.dive <= 0) { o.mesh.rotation.z = 0; o.mesh.position.y = 0; }
+      } else {
+        rig.legL.rotation.x = sw * amp;
+        rig.legR.rotation.x = -sw * amp;
+        rig.armL.rotation.x = -sw * amp * 0.75;
+        rig.armR.rotation.x = sw * amp * 0.75;
+        rig.torso.rotation.x = 0.06 + stride * 0.12;
+        o.mesh.position.y = Math.abs(Math.sin(o.phase * 2)) * 0.045 * (0.4 + stride);
+      }
+    });
+
+    if (H.ball) { H.ball.position.copy(B.p); H.ball.rotation.x += B.v.z * dt * 1.4; H.ball.rotation.z -= B.v.x * dt * 1.4; }
+
+    // ---------- camera ----------
     if (cut > 0) {
-      cut -= 0.016;
+      cut -= dt;
       const c = H.coach.position;
       R.cam.position.x += ((c.x + 3.2) - R.cam.position.x) * 0.16;
       R.cam.position.z += ((c.z + 4.2) - R.cam.position.z) * 0.16;
       R.cam.position.y += (2.4 - R.cam.position.y) * 0.16;
       R.cam.lookAt(c.x, 1.5, c.z);
+    } else if (goalT > 0) {
+      goalT -= dt;
+      R.cam.position.x += ((B.p.x + 3.5) - R.cam.position.x) * 0.12;
+      R.cam.position.z += ((B.p.z + (B.p.z > 0 ? 8 : -8)) - R.cam.position.z) * 0.12;
+      R.cam.position.y += (3.4 - R.cam.position.y) * 0.12;
+      R.cam.lookAt(B.p.x, 1.0, B.p.z);
+    } else {
+      const side = B.held ? (B.held.side > 0 ? -1 : 1) : (B.v.z > 0 ? -1 : 1);
+      const camZ = B.p.z + side * 13;
+      R.cam.position.x += ((B.p.x * 0.55) - R.cam.position.x) * 0.06;
+      R.cam.position.z += (camZ - R.cam.position.z) * 0.055;
+      R.cam.position.y += ((6.2 + B.p.y * 0.5) - R.cam.position.y) * 0.06;
+      R.cam.lookAt(B.p.x * 0.7, 1.0, B.p.z + side * -10);
     }
-    if (goalT > 0) {
-      goalT -= 0.016;
-      const sc = H.ball.position;
-      R.cam.position.x += ((sc.x + 4) - R.cam.position.x) * 0.12;
-      R.cam.position.z += ((sc.z + 7) - R.cam.position.z) * 0.12;
-      R.cam.position.y += (3.2 - R.cam.position.y) * 0.12;
-      R.cam.lookAt(sc.x, 0.5, sc.z);
+    if (H.shout) {
+      const tact = m && m.tactic;
+      const txt = tact === 'atk' ? 'هجوم يا ولاد' : tact === 'def' ? 'ارجعوا ورا' : 'حافظوا على الكورة';
+      if (H.shoutText !== txt) { const s2 = shoutSprite(txt); H.shout.material.map.dispose(); H.shout.material.map = s2.material.map; H.shout.material.needsUpdate = true; H.shoutText = txt; }
+      H.shout.position.y = 3.4 + Math.sin(t * 2) * 0.12;
+      H.shout.lookAt(R.cam.position);
     }
     R.renderer.render(R.scene, R.cam);
   }
@@ -1480,7 +1699,7 @@ document.addEventListener('click', function (ev) {
     if (raf) cancelAnimationFrame(raf);
     raf = 0; last = 0;
     if (R && R.renderer) { try { R.renderer.dispose(); } catch (e) { } if (R.renderer.domElement && R.renderer.domElement.parentNode) R.renderer.domElement.parentNode.removeChild(R.renderer.domElement); }
-    R = null; H.players = []; H.ball = null; H.coach = null; H.shout = null;
+    R = null; H.players = []; H.ball = null; H.coach = null; H.shout = null; B.held = null;
   }
   window.M3D = {
     mount: mount, dispose: function () { stopAudio(); dispose(); },
