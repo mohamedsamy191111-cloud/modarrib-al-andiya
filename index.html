@@ -83,9 +83,9 @@ h2{font-size:19px;font-weight:900;margin:2px 0 10px;letter-spacing:.1px}
   background:repeating-linear-gradient(180deg,#1c7a4b 0 8.33%,#186b42 8.33% 16.66%);
   border:1px solid #2f8a5e;margin-bottom:12px}
 .pitch .lines{position:absolute;inset:0;opacity:.5}
-.tok{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;width:66px}
+.tok{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;width:82px}
 .tok .dot{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13.5px;color:#06170f;background:linear-gradient(180deg,#e8eefc,#c7d3ea);box-shadow:0 3px 8px #0006,inset 0 -2px 0 #00000022}
-.tok .nm{font-size:9.5px;font-weight:800;color:#fff;background:#00000070;padding:1px 5px;border-radius:6px;max-width:66px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tok .nm{font-size:9px;font-weight:800;color:#fff;background:#00000080;padding:1px 5px;border-radius:6px;max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tok.sel .dot{outline:3px solid var(--gold);outline-offset:2px;background:linear-gradient(180deg,#ffe08a,#f3b52b)}
 .tok.r90 .dot{background:linear-gradient(180deg,#ffd97a,#efae1c)}
 .tok.r80 .dot{background:linear-gradient(180deg,#a9f0c6,#5fd39a)}
@@ -475,6 +475,11 @@ const app = document.getElementById('app');
 const layer = document.getElementById('layer');
 let toastLater = null;
 
+function nameLabel(n) {
+  const w = String(n).split(' ').filter(Boolean);
+  if (w.length >= 3) return w.slice(-2).join(' ');
+  return w[w.length - 1] || String(n);
+}
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 const ICONS = {
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M6 10.5V20h12v-9.5"/>',
@@ -540,7 +545,8 @@ function startHTML() {
       return '<button class="lgcard" data-act="league:' + l.id + '"><div class="lg-i">' + icon('trophy', 22, '#ffc247') + '</div><div><b>' + esc(l.name) + '</b><span>' + l.clubs.length + ' نادي · موسم ' + esc(l.season) + '</span></div></button>';
     }).join('') +
     (saved ? '<button class="btn" data-act="resume" style="margin-top:6px">كمّل موسمك المحفوظ</button>' : '') +
-    '<p class="tiny">أسماء الأندية واللاعبين حقيقية · التقييمات تقديرية للعبة<br><span class="pill ver" dir="ltr">' + V + '</span></p>';
+    '<p class="tiny">أسماء الأندية واللاعبين حقيقية · التقييمات تقديرية للعبة</p>' +
+    '<p style="text-align:center;margin:10px 0 0"><span class="pill ver" dir="ltr">' + V + '</span></p>';
 }
 
 let pickLeague = null;
@@ -615,7 +621,7 @@ function squadHTML() {
       const p = sq[pi]; if (!p) return '';
       const xy = f.pos[k] || [50, 50];
       return '<button class="tok ' + rcls(p.r) + (S.sel === 'p' + k ? ' sel' : '') + '" style="left:' + xy[0] + '%;top:' + xy[1] + '%" data-act="tok:' + k + '">' +
-        '<div class="dot">' + p.r + '</div><div class="nm">' + esc(p.n.split(' ')[0]) + '</div></button>';
+        '<div class="dot">' + p.r + '</div><div class="nm">' + esc(nameLabel(p.n)) + '</div></button>';
     }).join('') + '</div>';
 
   const benchHTML = '<h2 style="font-size:15px;margin:14px 0 8px">البدلاء <span class="sub">(دوس على لاعب في الملعب وبعده على البديل)</span></h2><div class="plist">' +
