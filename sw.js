@@ -1,4 +1,4 @@
-const CACHE = 'modarrib-v30-20261211';
+const CACHE = 'modarrib-v31-20261211';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './favicon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
