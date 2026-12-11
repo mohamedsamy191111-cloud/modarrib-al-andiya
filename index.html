@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v53-1797027418015">
+<meta name="build" content="v54-1797027561024">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
 </script>
 <script>
 /* ================= مدرب الأندية v8 ================= */
-const V = 'v53';
+const V = 'v54';
 const D = window.__DATA__;
 const LEAGUES = D.leagues;
 const AFRICA = D.africa;
@@ -340,7 +340,8 @@ function stadiumOf(id) {
 }
 function devInfo(p) {
   if (p.b === undefined) p.b = p.r;
-  if (p.cap === undefined) p.cap = Math.min(96, p.b + 3 + (h32(p.n + 'cap') % 5));
+  if (p.cap === undefined) p.cap = Math.min(96, Math.round(p.b + 3 + (h32(p.n + 'cap') % 5)));
+  p.cap = Math.round(p.cap);
   if (p.r > p.cap) p.cap = p.r;
   return p;
 }
@@ -350,7 +351,7 @@ function trainOne(idx) {
   if (p.r >= p.cap) { toast('وصل لآخر مستواه'); return false; }
   if (S.trainLeft <= 0) { toast('مفيش جلسات تدريب، اشتري جلسة بـ60 كوين'); return false; }
   S.trainLeft--; p.r = Math.min(p.cap, p.r + 1);
-  questAdd('train', 1);
+  questProgress('train', 1);
   toast(p.n.split(' ')[0] + ' بقى ' + p.r);
   save(); return true;
 }
@@ -896,7 +897,7 @@ function squadHTML() {
   return '<div class="hdr"><div class="hdr-r">' + crest(club, 34) + '<div><div class="nm">' + esc(club.short) + '</div><div class="sub">التشكيل الأساسي</div></div></div><span style="display:flex;gap:6px;align-items:center"><span class="pill">' + S.formation + '</span><span class="pill ver" dir="ltr">' + V + '</span></span></div>' +
     '<div style="display:flex;gap:6px;margin-bottom:10px;align-items:center"><span class="sub" style="font-size:12px">الخطة</span>' + form +
     '<button class="btn sm" style="margin-right:auto" data-act="auto">أفضل تشكيل</button></div>' +
-    pitch + benchHTML;
+    pitch + benchHTML + devListHTML();
 }
 
 function price(p) { const v = Math.pow(Math.max(0, p.r - 48), 2) / 12; const k = 0.82 + 0.36 * h32(p.n + 'v'); return Math.max(2, Math.round(v * k) + 2); }
@@ -925,10 +926,11 @@ function marketHTML() {
         '<button class="btn sm" data-act="nego:' + o.club.id + ':' + o.i + '">تفاوض · ' + pr + 'م</button></div>';
     }).join('') + '</div>';
   } else {
-    body = '<div class="plist">' + sq.map(function (p, i) {
-      const pr = Math.round(price(p) * 0.7);
-      return '<div class="prow"><div class="rt ' + rcls(p.r) + '">' + p.r + '</div><div class="pn"><b>' + esc(p.n) + '</b><span>' + pmeta(p) + ' · لياقة ' + p.fit + '%</span></div>' +
-        '<button class="btn sm" data-act="sell:' + i + '">بيع ' + pr + 'م</button></div>';
+    devAll();
+    body = '<div class="sub" style="font-size:12px;margin-bottom:8px">حدد سعرك انت، والأندية ترد: تقبل أو تفاصل أو ترفض</div><div class="plist">' + sq.map(function (p, i) {
+      const val = price(p);
+      return '<div class="prow"><div class="rt ' + rcls(p.r) + '">' + p.r + '</div><div class="pn"><b>' + esc(p.n) + '</b><span>' + pmeta(p) + ' · قيمته ' + val + 'م</span></div>' +
+        '<button class="btn sm" data-act="asksell:' + i + '">بيع · حدد السعر</button></div>';
     }).join('') + '</div>';
   }
   const chips = MARKET_GROUPS.map(function (g) {
@@ -1048,6 +1050,74 @@ function negoSheetHTML() {
   }
   return '<h3>تفاوض على ' + esc(n.name) + '</h3><p class="sub" style="margin-bottom:10px">التقييم ' + n.r + ' · ميزانيتك ' + S.budget + 'م · ' + (n.stance === 'firm' ? 'النادي متشدد' : n.stance === 'refuse' ? 'مش للبيع' : 'النادي مرن') + '</p>' +
     rows + foot + '<button class="btn" style="margin-top:8px" data-act="negocancel">انسحب</button>';
+}
+function asksellSheetHTML() {
+  const sq = devAll(); const a = S.ask; if (!a) return '';
+  const p = sq[a.idx]; if (!p) return '';
+  const val = price(p);
+  const step = Math.max(1, Math.round(val * 0.05));
+  const pct = val ? Math.round((a.price / val - 1) * 100) : 0;
+  const tag = pct > 15 ? 'أعلى من قيمته بكتير · متوقع رفض أو مفاصلة' : pct > 0 ? 'أعلى شوية من قيمته · متوقع مفاصلة' : pct < -10 ? 'أرخص من قيمته · بيع سريع' : 'حوالين قيمته';
+  return '<h3>بيع ' + esc(p.n) + '</h3>' +
+    '<p class="sub" style="margin-bottom:10px">قيمته في السوق ' + val + ' مليون · تقييمه ' + p.r + '</p>' +
+    '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+    '<button class="btn" data-act="askm:-1">−</button>' +
+    '<div class="pill gold" style="flex:1;text-align:center;font-size:18px">' + a.price + 'م</div>' +
+    '<button class="btn" data-act="askm:1">+</button></div>' +
+    '<div style="display:flex;gap:6px;margin-bottom:10px">' +
+    '<button class="chip2" data-act="askset:value">قيمته</button>' +
+    '<button class="chip2" data-act="askset:low">−10%</button>' +
+    '<button class="chip2" data-act="askset:high">+20%</button></div>' +
+    '<div class="sub" style="font-size:12px;margin-bottom:12px">' + tag + '</div>' +
+    '<button class="btn primary" data-act="asklist">اعرض للبيع بـ ' + a.price + 'م</button>' +
+    '<button class="btn" style="margin-top:8px" data-act="closesheet">إلغاء</button>';
+}
+function offersSheetHTML() {
+  const s = S.sell; if (!s) return '';
+  const rows = s.offers.map(function (o, k) {
+    const c = BY[o.club];
+    const kind = o.kind === 'accept' ? 'قبل سعرك' : 'فاصل';
+    return '<div class="prow" style="align-items:center"><div class="rt">' + (o.kind === 'accept' ? '✓' : '↔') + '</div>' +
+      '<div class="pn"><b>' + esc(c ? c.short : 'نادي') + '</b><span>' + kind + ' · ' + o.amount + ' مليون</span></div>' +
+      '<button class="btn sm gold" data-act="takeoffer:' + k + '">اقبل</button>' +
+      '<button class="btn sm" data-act="dropoffer:' + k + '" style="margin-right:6px">ارفض</button></div>';
+  }).join('');
+  return '<h3>عروض على ' + esc(s.name) + '</h3>' +
+    '<p class="sub" style="margin-bottom:10px">طلبت ' + s.asking + 'م · قيمته ' + s.value + 'م · البيع مش بيتم غير لما تدوس اقبل</p>' +
+    (s.offers.length ? '<div class="plist">' + rows + '</div>' : '<div class="legwhy">مفيش عروض لسه. جرّب سعر أقل</div>') +
+    '<button class="btn" style="margin-top:10px" data-act="asksell:' + s.idx + '">غيّر السعر</button>' +
+    '<button class="btn" style="margin-top:8px" data-act="closesheet">سيبهم دلوقتي</button>';
+}
+function devSheetHTML() {
+  const sq = devAll(); const d = S.dev; if (!d) return '';
+  const p = sq[d.idx]; if (!p) return '';
+  const room = p.cap - p.r;
+  const pct = p.cap > p.b ? Math.round(100 * (p.r - p.b) / (p.cap - p.b)) : 100;
+  return '<h3>تطوير ' + esc(p.n) + '</h3>' +
+    '<p class="sub" style="margin-bottom:10px">' + pmeta(p) + ' · جلسات التدريب المتاحة: ' + S.trainLeft + '</p>' +
+    '<div class="card flat" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800"><span>التقييم دلوقتي ' + p.r + '</span><span class="pill">كان ' + p.b + '</span><span class="pill gold">سقفه ' + p.cap + '</span></div>' +
+    '<div style="height:10px;background:#ffffff14;border-radius:99px;overflow:hidden;margin-top:8px"><div style="height:100%;width:' + pct + '%;background:linear-gradient(90deg,#1ecb83,#ffd573)"></div></div>' +
+    '<div class="sub" style="font-size:11px;margin-top:6px">فاضل ' + room + ' نقطة لحد السقف · سعره دلوقتي ' + price(p) + 'م</div></div>' +
+    (room > 0
+      ? (S.trainLeft > 0
+        ? '<button class="btn primary" data-act="train1:' + d.idx + '">درّب · +1 (جلسة)</button>'
+        : '<button class="btn" data-act="spend:train:60">مفيش جلسات · اشتري جلسة بـ60 كوين</button>')
+      : '<div class="legwhy">وصل لآخر مستواه، مش هيزيد تاني</div>') +
+    '<button class="btn" style="margin-top:8px" data-act="closesheet">تمام</button>';
+}
+function devListHTML() {
+  const sq = devAll();
+  const list = sq.map(function (p, i) { return { p: p, i: i }; })
+    .filter(function (o) { return o.p.cap > o.p.r; })
+    .sort(function (a, b) { return (b.p.cap - b.p.r) - (a.p.cap - a.p.r) || b.p.r - a.p.r; })
+    .slice(0, 6);
+  if (!list.length) return '';
+  return '<h2 style="font-size:15px;margin:16px 0 8px">تطوير اللاعبين <span class="sub">(فاضل لكل لاعب)</span></h2><div class="plist">' +
+    list.map(function (o) {
+      const p = o.p;
+      return '<div class="prow"><div class="rt ' + rcls(p.r) + '">' + p.r + '</div><div class="pn"><b>' + esc(p.n) + '</b><span>كان ' + p.b + ' · سقفه ' + p.cap + ' · فاضل ' + (p.cap - p.r) + '</span></div>' +
+        '<button class="btn sm" data-act="dev:' + o.i + '">طوّر</button></div>';
+    }).join('') + '</div>';
 }
 function coinsSheetHTML() {
   const q = (S.quests || []).map(function (x) {
@@ -1341,6 +1411,14 @@ document.addEventListener('click', function (ev) {
   if (cmd === 'qclaim') { questClaim(parts[1]); openSheet(coinsSheetHTML()); return; }
   if (cmd === 'spend') { spendCoins(+parts[2], parts[1]); openSheet(coinsSheetHTML()); return; }
   if (cmd === 'sell') { doSell(+parts[1]); return; }
+  if (cmd === 'asksell') { const sq = devAll(); const p = sq[+parts[1]]; if (!p) return; S.ask = { idx: +parts[1], price: askPrice(p) }; openSheet(asksellSheetHTML()); return; }
+  if (cmd === 'askm') { const a = S.ask; if (!a) return; const sq = devAll(); const val = price(sq[a.idx]); const step = Math.max(1, Math.round(val * 0.05)); a.price = clamp(a.price + (+parts[1] ? step : -step), 2, 400); openSheet(asksellSheetHTML()); return; }
+  if (cmd === 'askset') { const a = S.ask; if (!a) return; const sq = devAll(); const val = price(sq[a.idx]); a.price = parts[1] === 'value' ? val : parts[1] === 'low' ? Math.max(2, Math.round(val * 0.9)) : Math.round(val * 1.2); openSheet(asksellSheetHTML()); return; }
+  if (cmd === 'asklist') { const a = S.ask; if (!a) return; makeOffers(a.idx, a.price); S.ask = null; openSheet(offersSheetHTML()); return; }
+  if (cmd === 'takeoffer') { takeOffer(+parts[1]); closeSheet(); render(); return; }
+  if (cmd === 'dropoffer') { const s = S.sell; if (s) { s.offers.splice(+parts[1], 1); save(); openSheet(offersSheetHTML()); } return; }
+  if (cmd === 'dev') { S.dev = { idx: +parts[1] }; openSheet(devSheetHTML()); return; }
+  if (cmd === 'train1') { trainOne(+parts[1]); openSheet(devSheetHTML()); return; }
   if (cmd === 'train') { doTrain(parts[1]); return; }
 });
 
