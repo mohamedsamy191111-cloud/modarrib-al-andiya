@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v55-1797027813031">
+<meta name="build" content="v56-1797027894916">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
 </script>
 <script>
 /* ================= مدرب الأندية v8 ================= */
-const V = 'v55';
+const V = 'v56';
 const D = window.__DATA__;
 const LEAGUES = D.leagues;
 const AFRICA = D.africa;
@@ -340,7 +340,7 @@ function stadiumOf(id) {
 }
 function devInfo(p) {
   if (p.b === undefined) p.b = p.r;
-  if (p.cap === undefined) p.cap = Math.min(96, Math.round(p.b + 3 + (h32(p.n + 'cap') % 5)));
+  if (p.cap === undefined) p.cap = Math.min(96, Math.round(p.b + 3 + Math.floor(((h32(p.n + 'cap') * 997) % 1) * 5)));
   p.cap = Math.round(p.cap);
   if (p.r > p.cap) p.cap = p.r;
   return p;
@@ -365,9 +365,9 @@ function makeOffers(idx, asking) {
   const offers = [];
   ranked.forEach(function (o, i) {
     const rich = o.c.strength / 100;
-    const roll = (h32(p.n + o.c.id + asking) % 100) / 100;
+    const roll = (h32(p.n + o.c.id + asking) * 997) % 1;
     // each club has its own appetite for this player: about 0.74x to 1.12x of his value
-    const appetite = 0.74 + 0.38 * ((h32(o.c.id + p.n + 'ap') % 100) / 100) + (rich - 0.75) * 0.1;
+    const appetite = 0.74 + 0.38 * ((h32(o.c.id + p.n + 'ap') * 997) % 1) + (rich - 0.75) * 0.1;
     let amount = 0, kind = 'counter';
     if (ratio <= 0.85) { amount = asking; kind = 'accept'; }
     else if (ratio <= 1.0) { if (appetite >= ratio) { amount = asking; kind = 'accept'; } else { amount = Math.round(val * appetite); } }
