@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v53-1797027267859">
+<meta name="build" content="v53-1797027418015">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1357,6 +1357,7 @@ document.addEventListener('click', function (ev) {
   let R = null, host = null, raf = 0, last = 0, frames = 0, fpsT = 0, fps = 0, cut = 0, goalT = 0, actx = null, gain = null;
   const H = { players: [], ball: null, coach: null, shout: null };
   const B = { p: null, v: null, held: null, cool: 0.4, lastKick: 0, shot: 0 };
+  let SHOTS = 0, KICKS = 0;
   const PITCH_W = 68, PITCH_L = 105, GOAL_HALF = 3.66, GOAL_H = 2.44, POST = 3.66;
   let goalCount = [0, 0], flash = 0;
 
@@ -1549,7 +1550,7 @@ document.addEventListener('click', function (ev) {
     H.coach = coachMesh(kit(homeClub.c2));
     H.coach.position.set(-33, 0, 26); scene.add(H.coach);
     H.shout = shoutSprite('يلا بينا'); H.shout.position.set(-25, 4.2, 26); scene.add(H.shout);
-    window.__m3d = { fps: function () { return fps; }, goals: function () { return goalCount.slice(); } };
+    window.__m3d = { fps: function () { return fps; }, goals: function () { return goalCount.slice(); }, dbg: function () { return { held: !!B.held, cool: +B.cool.toFixed(2), bz: +B.p.z.toFixed(1), bx: +B.p.x.toFixed(1), vz: +B.v.z.toFixed(1), shots: SHOTS, kicks: KICKS }; } };
     window.__m3dLive = true;
     if (S.snd !== 0) startAudio();
     loop();
@@ -1640,6 +1641,7 @@ document.addEventListener('click', function (ev) {
     const d = Math.hypot(dx, dz) || 1;
     const t = clamp(d / speed, 0.25, 1.8);
     B.v.set(dx / t, lift, dz / t);
+    KICKS++;
     kickSound(clamp(speed / 26, 0.2, 1));
     B.held = null; B.cool = 0.35; B.lastKick = R ? R.t : 0;
   }
@@ -1688,7 +1690,7 @@ document.addEventListener('click', function (ev) {
         const aimX = (Math.random() - 0.5) * POST * 1.5;
         const lift = (Math.random() < 0.45 ? 2.2 : 0.6) + Math.random() * 1.4;
         kickTo({ x: aimX, z: goalZ + dirZ * 0.6 }, lift, 24 + Math.random() * 8);
-        B.shot = 1;
+        B.shot = 1; SHOTS++;
         H.players.forEach(function (o) { if (o.gk && o.side !== c.side) o.dive = 1; });
       } else if (Math.random() < 0.75) {
         // PASS to a teammate ahead
@@ -1704,8 +1706,8 @@ document.addEventListener('click', function (ev) {
           kickTo({ x: pick.mesh.position.x, z: pick.mesh.position.z }, ground ? 0 : 3.2, ground ? 15 + Math.random() * 7 : 17);
         }
       } else {
-        // CLEARANCE upfield
-        kickTo({ x: (Math.random() - 0.5) * 40, z: goalZ }, 6.5, 22);
+        // CLEARANCE upfield toward the touchline
+        kickTo({ x: (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 12), z: c.mesh.position.z + dirZ * 34 }, 6.5, 22);
       }
     }
 
@@ -1747,7 +1749,7 @@ document.addEventListener('click', function (ev) {
         const d = Math.hypot(o.mesh.position.x - ballX, o.mesh.position.z - ballZ);
         const presser = (pressers.indexOf(o) >= 0);
         if (loose && chasers.indexOf(o) >= 0) { tx = ballX; tz = ballZ; }
-        else if (B.held === o) { tx = b.x + (ballX - b.x) * 0.18; tz = ballZ + (o.side > 0 ? 2.2 : -2.2); }
+        else if (B.held === o) { tx = b.x * 0.35 + ballX * 0.65; tz = o.mesh.position.z + (o.side > 0 ? -9 : 9); }
         else if (presser) { tx = ballX + (o.side > 0 ? 1.4 : -1.4); tz = ballZ; }
         else { tx = bx; tz = bz; }
         // small drift so the shape breathes without clustering
