@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#080e1c">
-<meta name="build" content="v52-1797026982959">
+<meta name="build" content="v53-1797027267859">
 <title>مدرب الأندية</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
 </script>
 <script>
 /* ================= مدرب الأندية v8 ================= */
-const V = 'v52';
+const V = 'v53';
 const D = window.__DATA__;
 const LEAGUES = D.leagues;
 const AFRICA = D.africa;
@@ -504,7 +504,7 @@ function newGame(leagueId, clubId, mode) {
     round: 0, budget: club.budget, squads: squads, ids: ids,
     fixtures: makeFixtures(ids), table: newTable(ids),
     formation: '4-3-3', lineup: lineup, form: {}, trainLeft: 1,
-    coins: 150, quests: freshQuests(), nego: null, stadium: {}, scout: null, lastCoins: 0, q3d: 'low', sell: null,
+    coins: 150, quests: freshQuests(), nego: null, stadium: {}, scout: null, lastCoins: 0, q3d: 'low', cam: 'hero', sell: null,
     caf: { stage: 0, opp: null, out: false }, screen: 'home', tab: 'home',
     history: [], match: null, sel: null
   };
@@ -983,11 +983,14 @@ function matchHTML() {
   const m = S.match; if (!m) return '';
   const done = m.done;
   const q = S.q3d || 'low';
-  const view = q === '2d' ? '' : '<div id="m3d" style="width:100%;height:230px;border-radius:16px;overflow:hidden;margin-bottom:10px;background:#0a1424"></div>';
+  const view = q === '2d' ? '' : '<div id="m3d" style="width:100%;height:300px;border-radius:16px;overflow:hidden;margin-bottom:10px;background:#0a1424"></div>';
   const qbar = '<div style="display:flex;gap:6px;margin-bottom:10px">' +
     '<button class="chip2' + (q === 'high' ? ' on' : '') + '" data-act="q3d:high">3D عالي</button>' +
     '<button class="chip2' + (q === 'low' ? ' on' : '') + '" data-act="q3d:low">3D خفيف</button>' +
-    '<button class="chip2' + (q === '2d' ? ' on' : '') + '" data-act="q3d:2d">ملعب 2D</button></div>';
+    '<button class="chip2' + (q === '2d' ? ' on' : '') + '" data-act="q3d:2d">ملعب 2D</button></div>' +
+    (q === '2d' ? '' : '<div style="display:flex;gap:6px;margin-bottom:10px">' +
+      '<button class="chip2' + ((S.cam || 'hero') === 'hero' ? ' on' : '') + '" data-act="cam:hero">كاميرا سكور هيرو</button>' +
+      '<button class="chip2' + (S.cam === 'pes' ? ' on' : '') + '" data-act="cam:pes">كاميرا بث</button></div>');
   const home = m.home === S.clubId;
   const st = stadiumOf(home ? S.clubId : m.home);
   const att = home ? attendanceFor(S.clubId) : Math.round(st.cap * 0.62);
@@ -1333,6 +1336,7 @@ document.addEventListener('click', function (ev) {
   if (cmd === 'negook') { negoClose(true); return; }
   if (cmd === 'negocancel') { negoClose(false); return; }
   if (cmd === 'q3d') { S.q3d = parts[1]; save(); render(); return; }
+  if (cmd === 'cam') { S.cam = parts[1]; save(); render(); return; }
   if (cmd === 'coins') { openSheet(coinsSheetHTML()); return; }
   if (cmd === 'qclaim') { questClaim(parts[1]); openSheet(coinsSheetHTML()); return; }
   if (cmd === 'spend') { spendCoins(+parts[2], parts[1]); openSheet(coinsSheetHTML()); return; }
@@ -1432,12 +1436,14 @@ document.addEventListener('click', function (ev) {
       top.position.set(s * 40.2, 6.6, 0); g.add(top);
     });
     [-1, 1].forEach(function (s) {
-      for (let k = 0; k < 3; k++) {
-        const h = 2.2 + k * 1.7;
-        const b = new THREE.Mesh(new THREE.BoxGeometry(22, h, 2.4), k === 0 ? wallMat : crowdMat);
-        b.position.set(0, h / 2, s * (56 + k * 2.5));
+      for (let k = 0; k < 6; k++) {
+        const h = 2.2 + k * 2.3;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(30, h, 2.6), k === 0 ? wallMat : crowdMat);
+        b.position.set(0, h / 2, s * (56 + k * 2.7));
         g.add(b);
       }
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(30, 0.6, 18), wallMat);
+      roof.position.set(0, 14.2, s * 63); g.add(roof);
     });
     return g;
   }
@@ -1512,7 +1518,7 @@ document.addEventListener('click', function (ev) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a1424);
     scene.fog = new THREE.Fog(0x0a1424, 95, 200);
-    const cam = new THREE.PerspectiveCamera(46, w / h, 0.25, 320);
+    const cam = new THREE.PerspectiveCamera(52, w / h, 0.2, 320);
     cam.position.set(0, 14, 42);
     scene.add(new THREE.HemisphereLight(0xdfefff, 0x1a3324, 0.95));
     const dir = new THREE.DirectionalLight(0xffffff, quality === 'high' ? 0.9 : 0.7);
@@ -1650,27 +1656,25 @@ document.addEventListener('click', function (ev) {
     const m = S.match;
 
     // ---------- ball ----------
+    B.cool -= dt;
     if (B.held) {
-      const h = B.held.mesh.position;
-      B.p.set(h.x + Math.sin(h.rotation.y) * 0.55, 0.26, h.z + Math.cos(h.rotation.y) * 0.55);
+      const h = B.held.mesh.position, hy = B.held.mesh.rotation.y;
+      B.p.set(h.x + Math.sin(hy) * 0.55, 0.26, h.z + Math.cos(hy) * 0.55);
       B.v.set(0, 0, 0);
     } else {
       stepBall(dt);
     }
     // possession / next action
     if (!B.held) {
-      B.cool -= dt;
-      if (B.cool <= 0) {
-        // nearest player controls if ball slow enough
-        const sp = Math.hypot(B.v.x, B.v.z);
-        let best = null, bd = 4.2;
-        H.players.forEach(function (o) {
-          const d = Math.hypot(o.mesh.position.x - B.p.x, o.mesh.position.z - B.p.z);
-          if (d < bd && !o.gk) { bd = d; best = o; }
-        });
-        if (sp < 9 && best) { B.held = best; B.cool = 0.5 + Math.random() * 0.5; }
-        else if (sp < 0.6) { resetBall(); }
-      }
+      const sp = Math.hypot(B.v.x, B.v.z);
+      let best = null, bd = 1e9;
+      H.players.forEach(function (o) {
+        if (o.gk) return;
+        const d = Math.hypot(o.mesh.position.x - B.p.x, o.mesh.position.z - B.p.z);
+        if (d < bd) { bd = d; best = o; }
+      });
+      if (best && sp < 13 && bd < 2.6) { B.held = best; B.cool = 0.28 + Math.random() * 0.3; }
+      else if (sp < 0.35 && best) { B.held = best; B.cool = 0.5; }
     }
     // carrier decides: pass, shot, or carry
     if (B.held && B.cool <= 0) {
@@ -1679,9 +1683,9 @@ document.addEventListener('click', function (ev) {
       const goalZ = dirZ * 52.5;
       const distGoal = Math.abs(goalZ - c.mesh.position.z);
       const mates = H.players.filter(function (o) { return o.side === c.side && o !== c && !o.gk; });
-      if (distGoal < 30 && Math.random() < 0.75) {
+      if (distGoal < 34 && Math.random() < 0.8) {
         // SHOT at goal mouth
-        const aimX = (Math.random() - 0.5) * POST * 1.35;
+        const aimX = (Math.random() - 0.5) * POST * 1.5;
         const lift = (Math.random() < 0.45 ? 2.2 : 0.6) + Math.random() * 1.4;
         kickTo({ x: aimX, z: goalZ + dirZ * 0.6 }, lift, 24 + Math.random() * 8);
         B.shot = 1;
@@ -1704,11 +1708,19 @@ document.addEventListener('click', function (ev) {
         kickTo({ x: (Math.random() - 0.5) * 40, z: goalZ }, 6.5, 22);
       }
     }
-    if (B.cool > 0 && !B.held) B.cool -= dt * 0.15;
 
     // ---------- players ----------
     const ballX = B.p.x, ballZ = B.p.z;
     const possessSide = B.held ? B.held.side : 0;
+    const loose = !B.held;
+    const chasers = [];
+    if (loose) {
+      const all = H.players.filter(function (o) { return !o.gk; });
+      all.sort(function (a, b) {
+        return Math.hypot(a.mesh.position.x - B.p.x, a.mesh.position.z - B.p.z) - Math.hypot(b.mesh.position.x - B.p.x, b.mesh.position.z - B.p.z);
+      });
+      chasers.push(all[0], all[1]);
+    }
     const pressers = [];
     if (B.held) {
       const def = H.players.filter(function (o) { return o.side !== B.held.side && !o.gk; });
@@ -1734,7 +1746,8 @@ document.addEventListener('click', function (ev) {
         // shape: hold a line with real spacing; only the two nearest press
         const d = Math.hypot(o.mesh.position.x - ballX, o.mesh.position.z - ballZ);
         const presser = (pressers.indexOf(o) >= 0);
-        if (B.held === o) { tx = b.x + (ballX - b.x) * 0.18; tz = ballZ + (o.side > 0 ? 2.2 : -2.2); }
+        if (loose && chasers.indexOf(o) >= 0) { tx = ballX; tz = ballZ; }
+        else if (B.held === o) { tx = b.x + (ballX - b.x) * 0.18; tz = ballZ + (o.side > 0 ? 2.2 : -2.2); }
         else if (presser) { tx = ballX + (o.side > 0 ? 1.4 : -1.4); tz = ballZ; }
         else { tx = bx; tz = bz; }
         // small drift so the shape breathes without clustering
@@ -1800,12 +1813,27 @@ document.addEventListener('click', function (ev) {
       R.cam.position.y += (3.4 - R.cam.position.y) * 0.12;
       R.cam.lookAt(B.p.x, 1.0, B.p.z);
     } else {
-      const side = B.held ? (B.held.side > 0 ? -1 : 1) : (B.v.z > 0 ? -1 : 1);
-      const camZ = B.p.z + side * 5.6;
-      R.cam.position.x += ((B.p.x * 0.92) - R.cam.position.x) * 0.12;
-      R.cam.position.z += (camZ - R.cam.position.z) * 0.12;
-      R.cam.position.y += ((2.5 + B.p.y * 0.6) - R.cam.position.y) * 0.12;
-      R.cam.lookAt(B.p.x * 0.92, 1.55, B.p.z + side * -6.5);
+      const mode = (S && S.cam) || 'hero';
+      const carrier = B.held;
+      // dir: +1 means we stand at bigger z and look toward -z
+      const dir = carrier ? (carrier.side > 0 ? 1 : -1) : (B.v.z > 0 ? 1 : -1);
+      const bx0 = carrier ? carrier.mesh.position.x : B.p.x;
+      const bz0 = carrier ? carrier.mesh.position.z : B.p.z;
+      if (mode === 'pes') {
+        const camZ = B.p.z + dir * 16;
+        R.cam.position.x += ((B.p.x * 0.8) - R.cam.position.x) * 0.07;
+        R.cam.position.z += (camZ - R.cam.position.z) * 0.07;
+        R.cam.position.y += (9.5 - R.cam.position.y) * 0.07;
+        R.cam.lookAt(B.p.x * 0.7, 0.6, B.p.z - dir * 12);
+      } else {
+        // Score Hero: low, close, behind the carrier, looking down the pitch at the far goal
+        const camZ = bz0 + dir * 4.4;
+        const camX = bx0 + dir * 0.9;
+        R.cam.position.x += (camX - R.cam.position.x) * 0.14;
+        R.cam.position.z += (camZ - R.cam.position.z) * 0.14;
+        R.cam.position.y += ((1.85 + B.p.y * 0.5) - R.cam.position.y) * 0.14;
+        R.cam.lookAt(bx0 + dir * 0.5, 1.25, bz0 - dir * 11);
+      }
     }
     if (H.shout) {
       const tact = m && m.tactic;
