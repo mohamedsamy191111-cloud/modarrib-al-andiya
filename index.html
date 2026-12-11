@@ -477,8 +477,12 @@ let toastLater = null;
 
 function nameLabel(n) {
   const w = String(n).split(' ').filter(Boolean);
-  if (w.length >= 3) return w.slice(-2).join(' ');
-  return w[w.length - 1] || String(n);
+  if (!w.length) return String(n);
+  let k = 1;
+  const prev = w[w.length - 2];
+  if (prev === 'الله' || prev === 'الدين' || prev === 'عبد') k = 3;
+  else if (w.length >= 3) k = 2;
+  return w.slice(-Math.min(k, w.length)).join(' ');
 }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 const ICONS = {
